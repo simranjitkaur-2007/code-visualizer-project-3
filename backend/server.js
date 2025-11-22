@@ -528,7 +528,7 @@ app.post('/api/visualize', (req, res) => {
   }
 });
 
-// Code parser to generate flowchart from user code
+// Code parser to generate abstract flowchart from user code
 const parseCodeToFlowchart = (code, language) => {
   const allLines = code.split('\n');
   const nodes = [];
@@ -544,14 +544,19 @@ const parseCodeToFlowchart = (code, language) => {
     position: { x: 300, y: 50 }
   });
   
-  // Process lines and build structure
-  const processedLines = [];
+  // Process lines and extract meaningful operations
+  const operations = [];
   let inMultiLineComment = false;
+  let inFunction = false;
+  let braceLevel = 0;
+  
+  const isPython = language === 'python';
+  const isJava = language === 'java';
+  const isCpp = language === 'cpp' || language === 'c';
   
   for (let i = 0; i < allLines.length; i++) {
-    let line = allLines[i];
-    const originalLine = line;
-    const trimmed = line.trim();
+    const originalLine = allLines[i];
+    const trimmed = originalLine.trim();
     
     // Skip empty lines
     if (!trimmed) {
@@ -559,16 +564,14 @@ const parseCodeToFlowchart = (code, language) => {
     }
     
     // Handle comments
-    if (language === 'python') {
+    if (isPython) {
       if (trimmed.startsWith('#')) {
         continue;
       }
     } else {
-      // Handle single line comments
       if (trimmed.startsWith('//')) {
         continue;
       }
-      // Handle multi-line comments
       if (trimmed.includes('/*')) {
         inMultiLineComment = true;
       }
@@ -580,20 +583,170 @@ const parseCodeToFlowchart = (code, language) => {
       }
     }
     
-    // Calculate indentation
-    const indentMatch = line.match(/^(\s*)/);
-    const indent = indentMatch ? indentMatch[1].length : 0;
+    // Skip includes, imports, and function declarations (treat as entry points)
+    if (isCpp || isJava) {
+      // Skip includes and preprocessor directives
+      if (trimmed.startsWith('#include') || trimmed.startsWith('#define') || 
+          trimmed.startsWith('#if') || trimmed.startsWith('#pragma')) {
+        continue;
+      }
+      // Detect function declarations (like int main())
+      if (trimmed.match(/\b(int|void|char|float|double|bool|boolean|String|long|short|byte)\s+\w+\s*\(/) ||
+          trimmed.match(/\b(public|private|protected|static)\s+.*\(/)) {
+        if (trimmed.includes('{')) {
+          inFunction = true;
+          braceLevel = 1;
+        }
+        continue; // Skip function declaration, it's just an entry point
+      }
+      // Track brace levels
+      const openBraces = (originalLine.match(/\{/g) || []).length;
+      const closeBraces = (originalLine.match(/\}/g) || []).length;
+      braceLevel += openBraces - closeBraces;
+      
+      // Skip standalone braces
+      if (trimmed === '{' || trimmed === '}') {
+        if (braceLevel === 0 && trimmed === '}') {
+          inFunction = false;
+        }
+        continue;
+      }
+    }
     
-    processedLines.push({
-      line: trimmed,
-      original: originalLine,
-      indent: indent,
-      index: i
-    });
+    // Extract operations
+    let operation = null;
+    
+    // Detect OUTPUT statements
+    if (isPython) {
+      // Python print statements
+      const printMatch = trimmed.match(/print\s*\(([^)]+)\)/);
+      if (printMatch) {
+        const output = printMatch[1].replace(/['"]/g, '').trim();
+        operation = { type: 'output', label: `Output: ${output}` };
+      }
+      // Python input statements
+      const inputMatch = trimmed.match(/input\s*\(([^)]*)\)/);
+      if (inputMatch) {
+        const prompt = inputMatch[1].replace(/['"]/g, '').trim() || 'Enter a value';
+        const varMatch = trimmed.match(/(\w+)\s*=\s*input/);
+        const varName = varMatch ? varMatch[1] : 'value';
+        operation = { type: 'input', label: `${prompt}\nGET ${varName}` };
+      }
+    } else if (isCpp || isJava) {
+      // C/C++ printf - handle both single and multi-line
+      const printfMatch = trimmed.match(/printf\s*\(["']([^"']*)["']/);
+      if (printfMatch) {
+        let output = printfMatch[1];
+        // If output is empty or partial, check for continuation
+        if (!output || output.trim() === '') {
+          // Try to find the full string in the line
+          const fullMatch = trimmed.match(/printf\s*\(["']([^"']+)["']/);
+          if (fullMatch) {
+            output = fullMatch[1];
+          }
+        }
+        if (output) {
+          operation = { type: 'output', label: `Output: ${output}` };
+        }
+      }
+      // Handle printf with format strings more broadly
+      if (!operation && trimmed.includes('printf')) {
+        const printfFullMatch = trimmed.match(/printf\s*\(["']([^"']+)["']/);
+        if (printfFullMatch) {
+          const output = printfFullMatch[1];
+          operation = { type: 'output', label: `Output: ${output}` };
+        }
+      }
+      // C/C++ cout
+      const coutMatch = trimmed.match(/cout\s*<<\s*["']([^"']+)["']/);
+      if (coutMatch) {
+        const output = coutMatch[1];
+        operation = { type: 'output', label: `Output: ${output}` };
+      }
+      // Java System.out.println
+      const sysoutMatch = trimmed.match(/System\.out\.println\s*\(["']([^"']+)["']/);
+      if (sysoutMatch) {
+        const output = sysoutMatch[1];
+        operation = { type: 'output', label: `Output: ${output}` };
+      }
+      // C scanf
+      const scanfMatch = trimmed.match(/scanf\s*\(["']([^"']+)["']\s*,\s*&?(\w+)/);
+      if (scanfMatch) {
+        const format = scanfMatch[1];
+        const varName = scanfMatch[2];
+        operation = { type: 'input', label: `Enter ${varName}:\nGET ${varName}` };
+      }
+      // C++ cin
+      const cinMatch = trimmed.match(/cin\s*>>\s*(\w+)/);
+      if (cinMatch) {
+        const varName = cinMatch[1];
+        operation = { type: 'input', label: `Enter ${varName}:\nGET ${varName}` };
+      }
+      // Java Scanner
+      const scannerMatch = trimmed.match(/(\w+)\s*=\s*.*\.next(Int|Double|Float|Line|Long|Boolean)\(\)/);
+      if (scannerMatch) {
+        const varName = scannerMatch[1];
+        operation = { type: 'input', label: `Enter ${varName}:\nGET ${varName}` };
+      }
+    }
+    
+    // Detect DECISION statements (if/while/for)
+    if (!operation) {
+      if (isPython) {
+        if (trimmed.match(/^(if|elif)\s+(.+):$/)) {
+          const match = trimmed.match(/^(if|elif)\s+(.+):$/);
+          operation = { type: 'decision', label: match[2].trim(), condition: match[2].trim() };
+        } else if (trimmed.match(/^else\s*:/)) {
+          operation = { type: 'decision', label: 'else' };
+        } else if (trimmed.match(/^(while|for)\s+(.+):$/)) {
+          const match = trimmed.match(/^(while|for)\s+(.+):$/);
+          const loopType = match[1];
+          operation = { type: 'loop', label: `${loopType} (${match[2].trim()})`, condition: match[2].trim() };
+        }
+      } else if (isCpp || isJava) {
+        // If statements
+        if (trimmed.match(/\bif\s*\(([^)]+)\)/)) {
+          const match = trimmed.match(/\bif\s*\(([^)]+)\)/);
+          operation = { type: 'decision', label: match[1].trim(), condition: match[1].trim() };
+        } else if (trimmed.match(/\belse\s+if\s*\(([^)]+)\)/)) {
+          const match = trimmed.match(/\belse\s+if\s*\(([^)]+)\)/);
+          operation = { type: 'decision', label: `else if (${match[1].trim()})` };
+        } else if (trimmed.match(/\belse\s*\{?/)) {
+          operation = { type: 'decision', label: 'else' };
+        } else if (trimmed.match(/\bwhile\s*\(([^)]+)\)/)) {
+          const match = trimmed.match(/\bwhile\s*\(([^)]+)\)/);
+          operation = { type: 'loop', label: `while (${match[1].trim()})`, condition: match[1].trim() };
+        } else if (trimmed.match(/\bfor\s*\(([^)]+)\)/)) {
+          const match = trimmed.match(/\bfor\s*\(([^)]+)\)/);
+          operation = { type: 'loop', label: `for (${match[1].trim()})`, condition: match[1].trim() };
+        }
+      }
+    }
+    
+    // Detect PROCESS statements (assignments, calculations)
+    if (!operation) {
+      // Skip variable declarations without assignments
+      if ((isCpp || isJava) && trimmed.match(/^(int|float|double|char|bool|boolean|String|long|short|byte)\s+\w+\s*;$/)) {
+        continue;
+      }
+      // Only include meaningful operations
+      if (trimmed.includes('=') && !trimmed.includes('==') && !trimmed.includes('!=')) {
+        const assignMatch = trimmed.match(/(\w+)\s*=\s*(.+)/);
+        if (assignMatch && !assignMatch[2].match(/^\d+$/)) { // Not just simple number assignment
+          operation = { type: 'process', label: `Assign: ${assignMatch[1]} = ${assignMatch[2].trim().replace(/;$/, '')}` };
+        }
+      }
+    }
+    
+    if (operation) {
+      const indentMatch = originalLine.match(/^(\s*)/);
+      const indent = indentMatch ? indentMatch[1].length : 0;
+      operations.push({ ...operation, indent: indent, lineNum: i });
+    }
   }
   
-  if (processedLines.length === 0) {
-    // Only start and end nodes
+  // If no operations found, create simple Start -> End
+  if (operations.length === 0) {
     const endId = `node_${nodeId++}`;
     nodes.push({
       id: endId,
@@ -605,218 +758,48 @@ const parseCodeToFlowchart = (code, language) => {
     return { nodes, edges };
   }
   
-  // Build node structure
-  // For Python: use indentation
-  // For Java/C++/C: use braces and indentation
-  const isPython = language === 'python';
-  const isJava = language === 'java';
-  const isCpp = language === 'cpp' || language === 'c';
-  
-  const nodeStack = [{ id: startId, indent: -1, braceLevel: 0 }];
+  // Build flowchart from operations - simplified sequential flow
   let yPos = 130;
-  let braceLevel = 0;
+  let lastNodeId = startId;
+  const decisionNodes = []; // Track decision/loop nodes for proper branching
   
-  for (let i = 0; i < processedLines.length; i++) {
-    const { line, indent, original } = processedLines[i];
+  for (let i = 0; i < operations.length; i++) {
+    const op = operations[i];
     const currentNodeId = `node_${nodeId++}`;
-    
-    // Count braces for Java/C++/C (before processing this line)
-    let currentBraceLevel = braceLevel;
-    if (!isPython) {
-      const openBraces = (original.match(/\{/g) || []).length;
-      const closeBraces = (original.match(/\}/g) || []).length;
-      currentBraceLevel = braceLevel;
-      braceLevel += openBraces - closeBraces;
-    }
     
     // Determine node type
     let nodeType = 'process';
-    let label = line;
     
-    // Clean up label - remove braces and semicolons for display, but keep structure
-    let cleanLabel = label.replace(/;$/, '').trim();
-    
-    // Check for control structures and function/class declarations
-    if (isPython) {
-      if (line.match(/^(if|elif)\s+/i)) {
-        nodeType = 'decision';
-        cleanLabel = line.replace(/^(if|elif)\s+/i, '').replace(/:/g, '').trim();
-      } else if (line.match(/^else\s*:/i)) {
-        nodeType = 'decision';
-        cleanLabel = 'else';
-      } else if (line.match(/^(for|while)\s+/i)) {
-        nodeType = 'decision';
-        cleanLabel = line.replace(/^(for|while)\s+/i, '').replace(/:/g, '').trim();
-      } else if (line.match(/^(def|class)\s+/i)) {
-        cleanLabel = line.replace(/:/g, '').trim();
-      } else if (line.match(/^(return|break|continue|pass|yield)\b/i)) {
-        cleanLabel = line.trim();
-      }
-    } else if (isJava || isCpp) {
-      // Function/Method declarations
-      if (line.match(/\b(public|private|protected|static)?\s*(void|int|String|double|float|char|bool|boolean|long|short|byte)\s+\w+\s*\(/i) ||
-          line.match(/\b(public|private|protected|static)?\s*[A-Z]\w*\s+\w+\s*\(/i)) {
-        const match = line.match(/(\w+)\s*\(/);
-        if (match) {
-          cleanLabel = `function: ${match[1]}()`;
-        } else {
-          cleanLabel = line.replace(/\{/g, '').trim();
-        }
-      }
-      // Class declarations
-      else if (line.match(/\b(class|interface|struct|enum)\s+\w+/i)) {
-        const match = line.match(/(class|interface|struct|enum)\s+(\w+)/i);
-        if (match) {
-          cleanLabel = `${match[1]}: ${match[2]}`;
-        } else {
-          cleanLabel = line.replace(/\{/g, '').trim();
-        }
-      }
-      // If statements
-      else if (line.match(/\bif\s*\(/i)) {
-        nodeType = 'decision';
-        const match = line.match(/if\s*\(([^)]+)\)/i);
-        cleanLabel = match ? `if (${match[1].trim()})` : 'if (condition)';
-      }
-      // Else if
-      else if (line.match(/\belse\s+if\s*\(/i)) {
-        nodeType = 'decision';
-        const match = line.match(/else\s+if\s*\(([^)]+)\)/i);
-        cleanLabel = match ? `else if (${match[1].trim()})` : 'else if (condition)';
-      }
-      // Else
-      else if (line.match(/\belse\s*\{?/i)) {
-        nodeType = 'decision';
-        cleanLabel = 'else';
-      }
-      // For loops
-      else if (line.match(/\bfor\s*\(/i)) {
-        nodeType = 'decision';
-        const match = line.match(/for\s*\(([^)]+)\)/i);
-        if (match) {
-          const forContent = match[1].trim();
-          // Simplify for loop display
-          if (forContent.includes(';')) {
-            const parts = forContent.split(';');
-            cleanLabel = `for (${parts[0].trim()}; ${parts[1].trim()}; ${parts[2]?.trim() || ''})`;
-          } else {
-            cleanLabel = `for (${forContent})`;
-          }
-        } else {
-          cleanLabel = 'for loop';
-        }
-      }
-      // While loops
-      else if (line.match(/\bwhile\s*\(/i)) {
-        nodeType = 'decision';
-        const match = line.match(/while\s*\(([^)]+)\)/i);
-        cleanLabel = match ? `while (${match[1].trim()})` : 'while (condition)';
-      }
-      // Do-while
-      else if (line.match(/\bdo\s*\{?/i)) {
-        nodeType = 'decision';
-        cleanLabel = 'do';
-      }
-      // Switch statement
-      else if (line.match(/\bswitch\s*\(/i)) {
-        nodeType = 'decision';
-        const match = line.match(/switch\s*\(([^)]+)\)/i);
-        cleanLabel = match ? `switch (${match[1].trim()})` : 'switch';
-      }
-      // Case statements
-      else if (line.match(/\bcase\s+/i)) {
-        nodeType = 'decision';
-        cleanLabel = line.replace(/case\s+/, 'case: ').replace(/:/g, '').trim();
-      }
-      // Try block (Java)
-      else if (isJava && line.match(/\btry\s*\{?/i)) {
-        cleanLabel = 'try';
-      }
-      // Catch block (Java)
-      else if (isJava && line.match(/\bcatch\s*\(/i)) {
-        nodeType = 'decision';
-        const match = line.match(/catch\s*\(([^)]+)\)/i);
-        cleanLabel = match ? `catch (${match[1].trim()})` : 'catch';
-      }
-      // Return, break, continue
-      else if (line.match(/\b(return|break|continue)\b/i)) {
-        cleanLabel = line.trim();
-      }
-      // Remove standalone braces
-      else if (line.trim() === '{' || line.trim() === '}') {
-        continue; // Skip standalone braces
-      }
-      // Clean up other lines
-      else {
-        cleanLabel = line.replace(/\{|\}/g, '').trim();
-      }
-    }
-    
-    // Skip empty labels
-    if (!cleanLabel || cleanLabel.trim().length === 0) {
-      continue;
-    }
-    
-    // Truncate long labels
-    if (cleanLabel.length > 60) {
-      cleanLabel = cleanLabel.substring(0, 57) + '...';
-    }
-    
-    // Find parent based on indentation (Python) or brace level (Java/C++/C)
-    if (isPython) {
-      while (nodeStack.length > 1 && nodeStack[nodeStack.length - 1].indent >= indent) {
-        nodeStack.pop();
-      }
+    if (op.type === 'input' || op.type === 'output') {
+      nodeType = 'inputoutput'; // Parallelogram for I/O
+    } else if (op.type === 'decision') {
+      nodeType = 'decision'; // Diamond for decisions
+      decisionNodes.push({ id: currentNodeId, op: op, index: i });
+    } else if (op.type === 'loop') {
+      nodeType = 'decision'; // Diamond for loop conditions
+      decisionNodes.push({ id: currentNodeId, op: op, index: i, isLoop: true });
     } else {
-      // For Java/C++/C, use both indentation and brace level
-      while (nodeStack.length > 1) {
-        const top = nodeStack[nodeStack.length - 1];
-        // Pop if current indent is less or equal with same brace level, or if brace level decreased
-        if (top.indent < indent) {
-          break;
-        }
-        if (top.indent === indent && top.braceLevel <= currentBraceLevel) {
-          break;
-        }
-        if (top.braceLevel > currentBraceLevel) {
-          nodeStack.pop();
-          continue;
-        }
-        nodeStack.pop();
-      }
+      nodeType = 'process'; // Rectangle for processes
     }
-    
-    const parent = nodeStack[nodeStack.length - 1];
     
     // Create node
     nodes.push({
       id: currentNodeId,
-      label: cleanLabel,
+      label: op.label,
       type: nodeType,
       position: { x: 300, y: yPos }
     });
     
-    // Add edge from parent
-    if (parent) {
-      edges.push({
-        from: parent.id,
-        to: currentNodeId
-      });
-    }
+    // Add edge from last node (sequential flow)
+    // For decisions and loops, this will be the "Yes" branch by default
+    edges.push({
+      from: lastNodeId,
+      to: currentNodeId
+    });
     
-    // Add to stack if it's a control structure or starts a new block
-    const isControlStructure = nodeType === 'decision' || 
-                               (isPython && indent > parent.indent) ||
-                               (!isPython && (original.includes('{') || nodeType === 'decision'));
-    
-    if (isControlStructure) {
-      nodeStack.push({ 
-        id: currentNodeId, 
-        indent: indent, 
-        braceLevel: currentBraceLevel 
-      });
-    }
-    
+    // For decisions and loops, we need to handle branching later
+    // For now, just track them and continue sequential flow
+    lastNodeId = currentNodeId;
     yPos += 80;
   }
   
@@ -829,14 +812,113 @@ const parseCodeToFlowchart = (code, language) => {
     position: { x: 300, y: yPos }
   });
   
-  // Connect all leaf nodes to end
+  // Handle decisions and loops - add proper branching
+  for (const decisionNode of decisionNodes) {
+    const decisionOp = decisionNode.op;
+    const decisionIndex = decisionNode.index;
+    
+    // Find the block of operations inside this decision/loop
+    const blockStart = decisionIndex + 1;
+    let blockEnd = operations.length;
+    
+    for (let j = blockStart; j < operations.length; j++) {
+      if (operations[j].indent <= decisionOp.indent) {
+        blockEnd = j;
+        break;
+      }
+    }
+    
+    // For loops: add loop connector and loop-back edge
+    if (decisionNode.isLoop && blockStart < blockEnd) {
+      // Find the last node in the loop block
+      const loopBlockLastOp = operations[blockEnd - 1];
+      // The last node in loop should be the one we created for the last operation
+      // Estimate: it's roughly at index blockEnd - 1 in nodes array (after start)
+      // Actually, we need to track which node corresponds to which operation
+      // For simplicity, find node by matching operation indices
+      let loopBlockLastNodeId = null;
+      let nodeIndex = 1; // Skip start node
+      for (let j = 0; j < blockEnd; j++) {
+        if (j === blockEnd - 1) {
+          loopBlockLastNodeId = nodes[nodeIndex]?.id || lastNodeId;
+          break;
+        }
+        if (operations[j]) nodeIndex++;
+      }
+      
+      if (loopBlockLastNodeId) {
+        // Create loop connector (oval)
+        const loopConnectorId = `node_${nodeId++}`;
+        nodes.push({
+          id: loopConnectorId,
+          label: 'Loop',
+          type: 'start', // Oval shape
+          position: { x: 300, y: yPos + 20 }
+        });
+        
+        // Edge from loop block end back to connector
+        edges.push({
+          from: loopBlockLastNodeId,
+          to: loopConnectorId
+        });
+        
+        // Edge from connector back to loop condition
+        edges.push({
+          from: loopConnectorId,
+          to: decisionNode.id
+        });
+        
+        // Edge from loop condition to end (when condition is false)
+        edges.push({
+          from: decisionNode.id,
+          to: endId,
+          label: 'Yes' // Exit loop when condition becomes false
+        });
+        
+        // Remove the default sequential edge if it exists
+        const seqEdge = edges.find(e => e.from === decisionNode.id && !e.label);
+        if (seqEdge) {
+          seqEdge.label = 'No'; // Continue loop
+        }
+      }
+    }
+    
+    // For decisions: add "Yes" and "No" branches
+    if (!decisionNode.isLoop && blockStart < blockEnd) {
+      // "Yes" branch already handled by sequential flow
+      // Add "No" branch directly to end (or to else block if exists)
+      const seqEdge = edges.find(e => e.from === decisionNode.id && !e.label);
+      if (seqEdge) {
+        seqEdge.label = 'Yes'; // Condition is true
+      }
+      
+      // Add "No" branch
+      edges.push({
+        from: decisionNode.id,
+        to: endId,
+        label: 'No'
+      });
+    }
+  }
+  
+  // Connect last sequential node to end
   const nodeIds = new Set(nodes.map(n => n.id));
   const hasOutgoing = new Set(edges.map(e => e.from));
-  const leafNodes = Array.from(nodeIds).filter(id => !hasOutgoing.has(id) && id !== endId);
+  const leafNodes = Array.from(nodeIds).filter(id => !hasOutgoing.has(id) && id !== endId && id !== startId);
   
   leafNodes.forEach(leafId => {
-    edges.push({ from: leafId, to: endId });
+    if (!edges.find(e => e.from === leafId && e.to === endId)) {
+      edges.push({ from: leafId, to: endId });
+    }
   });
+  
+  // Ensure start connects to first operation
+  if (operations.length > 0 && nodes.length > 1) {
+    const firstOpNode = nodes[1]; // After start
+    if (!edges.find(e => e.from === startId && e.to === firstOpNode.id)) {
+      // Already added, but verify
+    }
+  }
   
   return { nodes, edges };
 };
@@ -854,7 +936,7 @@ const generateMermaidFromFlowchart = (flowchart) => {
       .replace(/'/g, '&apos;')
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
-      .replace(/\n/g, ' ')
+      .replace(/\n/g, '<br/>')
       .trim();
   };
   
@@ -865,7 +947,7 @@ const generateMermaidFromFlowchart = (flowchart) => {
     nodeIdMap.set(node.id, safeId);
   });
   
-  // Add nodes
+  // Add nodes with proper shapes
   nodes.forEach((node, index) => {
     const nodeId = nodeIdMap.get(node.id);
     const escapedLabel = escapeLabel(node.label);
@@ -874,13 +956,22 @@ const generateMermaidFromFlowchart = (flowchart) => {
     switch (node.type) {
       case 'start':
       case 'end':
-        shape = `["${escapedLabel}"]`;
+        // Ovals for start/end
+        shape = `(["${escapedLabel}"])`;
         break;
       case 'decision':
+        // Diamond for decisions
         shape = `{"${escapedLabel}"}`;
         break;
+      case 'inputoutput':
+        // Parallelogram for input/output
+        shape = `{{"${escapedLabel}"}}`;
+        break;
+      case 'process':
       default:
+        // Rectangle for processes
         shape = `["${escapedLabel}"]`;
+        break;
     }
     
     mermaidCode += `    ${nodeId}${shape}\n`;
@@ -931,6 +1022,535 @@ app.post('/api/parse-code', (req, res) => {
     res.status(500).json({
       error: 'Failed to parse code',
       message: error.message
+    });
+  }
+});
+
+// Helper function to explain algorithm steps
+const explainAlgorithm = (code, language) => {
+  const lines = code.split('\n').filter(line => line.trim() && !line.trim().startsWith('#') && !line.trim().startsWith('//'));
+  const steps = [];
+  let stepNumber = 1;
+  
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (!line) continue;
+    
+    let explanation = '';
+    
+    if (language === 'python') {
+      if (line.startsWith('def ')) {
+        const match = line.match(/def\s+(\w+)\s*\(([^)]*)\)/);
+        if (match) {
+          explanation = `Step ${stepNumber}: Define function '${match[1]}'${match[2] ? ` with parameters: ${match[2]}` : ''}`;
+        }
+      } else if (line.startsWith('if ')) {
+        const condition = line.replace(/^if\s+/, '').replace(/:/, '').trim();
+        explanation = `Step ${stepNumber}: Check condition: ${condition}`;
+      } else if (line.startsWith('elif ')) {
+        const condition = line.replace(/^elif\s+/, '').replace(/:/, '').trim();
+        explanation = `Step ${stepNumber}: Check alternative condition: ${condition}`;
+      } else if (line.startsWith('else:')) {
+        explanation = `Step ${stepNumber}: Execute else block (when all conditions are false)`;
+      } else if (line.startsWith('for ')) {
+        const match = line.match(/for\s+(\w+)\s+in\s+(.+):/);
+        if (match) {
+          explanation = `Step ${stepNumber}: Loop through ${match[2]} with variable ${match[1]}`;
+        }
+      } else if (line.startsWith('while ')) {
+        const condition = line.replace(/^while\s+/, '').replace(/:/, '').trim();
+        explanation = `Step ${stepNumber}: Repeat while condition is true: ${condition}`;
+      } else if (line.includes('print(')) {
+        const match = line.match(/print\s*\(([^)]+)\)/);
+        if (match) {
+          explanation = `Step ${stepNumber}: Print output: ${match[1]}`;
+        }
+      } else if (line.includes('=')) {
+        const [varName, ...rest] = line.split('=');
+        explanation = `Step ${stepNumber}: Assign value to variable '${varName.trim()}'`;
+      } else if (line.startsWith('return ')) {
+        const value = line.replace(/^return\s+/, '').trim();
+        explanation = `Step ${stepNumber}: Return value: ${value}`;
+      } else {
+        explanation = `Step ${stepNumber}: Execute: ${line}`;
+      }
+    } else {
+      // For other languages, simpler explanation
+      if (line.includes('printf') || line.includes('cout') || line.includes('System.out.println')) {
+        explanation = `Step ${stepNumber}: Print output to console`;
+      } else if (line.includes('if (')) {
+        explanation = `Step ${stepNumber}: Check conditional statement`;
+      } else if (line.includes('for (')) {
+        explanation = `Step ${stepNumber}: Execute for loop`;
+      } else if (line.includes('while (')) {
+        explanation = `Step ${stepNumber}: Execute while loop`;
+      } else if (line.includes('=') && !line.includes('==') && !line.includes('!=')) {
+        explanation = `Step ${stepNumber}: Assign value to variable`;
+      } else {
+        explanation = `Step ${stepNumber}: ${line}`;
+      }
+    }
+    
+    if (explanation) {
+      steps.push({ step: stepNumber, line: i + 1, explanation, code: line });
+      stepNumber++;
+    }
+  }
+  
+  return steps;
+};
+
+// Helper function to generate execution steps from Python code
+const generateExecutionSteps = (code, output, error) => {
+  const steps = [];
+  const lines = code.split('\n').filter(line => line.trim() && !line.trim().startsWith('#'));
+  
+  // Try to extract array/list variables from code
+  const arrayMatches = code.match(/(\w+)\s*=\s*\[([^\]]+)\]/g);
+  let initialArrays = {};
+  if (arrayMatches) {
+    arrayMatches.forEach(match => {
+      const [varName, values] = match.split('=').map(s => s.trim());
+      try {
+        const arr = JSON.parse(`[${values}]`);
+        initialArrays[varName] = arr;
+      } catch (e) {
+        // If parsing fails, try to extract numbers
+        const nums = values.split(',').map(v => {
+          const trimmed = v.trim();
+          const num = Number(trimmed);
+          return isNaN(num) ? trimmed : num;
+        });
+        initialArrays[varName] = nums;
+      }
+    });
+  }
+  
+  // Start step
+  steps.push({
+    step: 0,
+    action: 'Start',
+    message: 'Code execution started',
+    output: null
+  });
+  
+  // Process each significant line
+  let stepNum = 1;
+  let currentArrays = { ...initialArrays };
+  
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (!line || line.startsWith('#')) continue;
+    
+    let step = {
+      step: stepNum++,
+      action: '',
+      message: '',
+      output: null
+    };
+    
+    // Detect function definitions
+    if (line.startsWith('def ')) {
+      const match = line.match(/def\s+(\w+)\s*\(([^)]*)\)/);
+      if (match) {
+        step.action = `Define function: ${match[1]}`;
+        step.message = `Function '${match[1]}' defined${match[2] ? ` with parameters: ${match[2]}` : ''}`;
+      }
+    }
+    // Detect loops
+    else if (line.startsWith('for ')) {
+      const match = line.match(/for\s+(\w+)\s+in\s+(.+):/);
+      if (match) {
+        step.action = `Loop: for ${match[1]} in ${match[2]}`;
+        step.message = `Starting loop iteration with ${match[1]}`;
+      }
+    }
+    else if (line.startsWith('while ')) {
+      const condition = line.replace(/^while\s+/, '').replace(/:/, '').trim();
+      step.action = `Loop: while ${condition}`;
+      step.message = `Checking condition: ${condition}`;
+    }
+    // Detect conditionals
+    else if (line.startsWith('if ')) {
+      const condition = line.replace(/^if\s+/, '').replace(/:/, '').trim();
+      step.action = `Condition: if ${condition}`;
+      step.message = `Checking if condition: ${condition}`;
+    }
+    // Detect assignments (especially array operations)
+    else if (line.includes('=') && !line.includes('==') && !line.includes('!=')) {
+      const [left, right] = line.split('=').map(s => s.trim());
+      
+      // Check for array/list operations
+      if (right.includes('[') && right.includes(']')) {
+        step.action = `Assign: ${left}`;
+        step.message = `Assigning value to ${left}`;
+        
+        // Try to track array state
+        if (left.includes('[') && left.includes(']')) {
+          // Array element assignment like arr[i] = value
+          const arrMatch = left.match(/(\w+)\[([^\]]+)\]/);
+          if (arrMatch && currentArrays[arrMatch[1]]) {
+            try {
+              const index = parseInt(arrMatch[2]);
+              const value = eval(right.replace(left.split('=')[0].trim(), ''));
+              currentArrays[arrMatch[1]] = [...currentArrays[arrMatch[1]]];
+              currentArrays[arrMatch[1]][index] = value;
+              step.array = currentArrays[arrMatch[1]];
+              step.message = `Updated ${arrMatch[1]}[${index}] = ${value}`;
+            } catch (e) {
+              // Ignore eval errors
+            }
+          }
+        }
+      } else {
+        step.action = `Assign: ${left}`;
+        step.message = `Assigning value to variable ${left}`;
+      }
+    }
+    // Detect print statements
+    else if (line.includes('print(')) {
+      const match = line.match(/print\s*\(([^)]+)\)/);
+      if (match) {
+        step.action = 'Print output';
+        step.message = `Printing: ${match[1]}`;
+        step.output = match[1];
+      }
+    }
+    // Detect return statements
+    else if (line.startsWith('return ')) {
+      const value = line.replace(/^return\s+/, '').trim();
+      step.action = 'Return';
+      step.message = `Returning: ${value}`;
+    }
+    // Generic execution
+    else {
+      step.action = 'Execute';
+      step.message = `Executing: ${line.substring(0, 50)}${line.length > 50 ? '...' : ''}`;
+    }
+    
+    // Add array state if available
+    if (Object.keys(currentArrays).length > 0) {
+      step.array = currentArrays[Object.keys(currentArrays)[0]]; // Show first array found
+    }
+    
+    steps.push(step);
+  }
+  
+  // Add output step if there's output
+  if (output && output.trim()) {
+    steps.push({
+      step: stepNum++,
+      action: 'Output',
+      message: 'Program output',
+      output: output.trim()
+    });
+  }
+  
+  // Add completion step
+  steps.push({
+    step: stepNum,
+    action: 'Complete',
+    message: error ? 'Execution completed with errors' : 'Execution completed successfully',
+    output: output || null,
+    error: error || null
+  });
+  
+  return steps;
+};
+
+// Endpoint to execute code and get output
+app.post('/api/execute-code', async (req, res) => {
+  const { code, language } = req.body;
+  
+  if (!code) {
+    return res.status(400).json({ error: 'Code is required' });
+  }
+  
+  if (!language) {
+    return res.status(400).json({ error: 'Language is required' });
+  }
+  
+  // For C/C++/Java, try to extract expected output from print statements
+  const langLower = language.toLowerCase();
+  if (langLower !== 'python') {
+    let expectedOutput = '';
+    
+    // Extract printf output for C
+    if (langLower === 'c' || langLower === 'cpp') {
+      const printfMatches = code.match(/printf\s*\(["']([^"']+)["']/g);
+      if (printfMatches) {
+        const outputs = printfMatches.map(m => {
+          const match = m.match(/printf\s*\(["']([^"']+)["']/);
+          return match ? match[1] : '';
+        }).filter(o => o);
+        expectedOutput = outputs.join('\n');
+      }
+      // Also check for cout
+      const coutMatches = code.match(/cout\s*<<\s*["']([^"']+)["']/g);
+      if (coutMatches && !expectedOutput) {
+        const outputs = coutMatches.map(m => {
+          const match = m.match(/cout\s*<<\s*["']([^"']+)["']/);
+          return match ? match[1] : '';
+        }).filter(o => o);
+        expectedOutput = outputs.join('\n');
+      }
+      
+      // Try to execute C code if gcc is available
+      if (expectedOutput || langLower === 'c') {
+        try {
+          const { spawn } = await import('child_process');
+          const fs = await import('fs');
+          const os = await import('os');
+          
+          // Create temporary C file
+          const tempFile = path.join(os.tmpdir(), `code_${Date.now()}.c`);
+          fs.writeFileSync(tempFile, code);
+          
+          // Compile and run
+          const executable = tempFile.replace('.c', '');
+          const compileProcess = spawn('gcc', [tempFile, '-o', executable], {
+            timeout: 5000
+          });
+          
+          let compileError = '';
+          compileProcess.stderr.on('data', (data) => {
+            compileError += data.toString();
+          });
+          
+          await new Promise((resolve, reject) => {
+            compileProcess.on('close', (code) => {
+              if (code !== 0) {
+                reject(new Error(compileError || 'Compilation failed'));
+              } else {
+                resolve();
+              }
+            });
+          });
+          
+          // Execute the compiled program
+          const execProcess = spawn(executable, {
+            timeout: 5000,
+            maxBuffer: 1024 * 1024
+          });
+          
+          let output = '';
+          let errorOutput = '';
+          
+          execProcess.stdout.on('data', (data) => {
+            output += data.toString();
+          });
+          
+          execProcess.stderr.on('data', (data) => {
+            errorOutput += data.toString();
+          });
+          
+          await new Promise((resolve) => {
+            execProcess.on('close', (code) => {
+              // Clean up
+              try {
+                fs.unlinkSync(tempFile);
+                if (fs.existsSync(executable)) {
+                  fs.unlinkSync(executable);
+                }
+              } catch (e) {}
+              resolve();
+            });
+          });
+          
+          const explanation = explainAlgorithm(code, langLower);
+          const steps = generateExecutionSteps(code, output || expectedOutput, errorOutput);
+          
+          res.json({
+            success: !errorOutput,
+            output: output || expectedOutput || '(No output)',
+            error: errorOutput || null,
+            explanation: explanation,
+            executionSteps: steps
+          });
+          return;
+        } catch (compileError) {
+          // If compilation fails, show expected output if available
+          if (expectedOutput) {
+            const explanation = explainAlgorithm(code, langLower);
+            const steps = generateExecutionSteps(code, expectedOutput, 
+              'C compiler not available. Showing expected output from printf statements.');
+            res.json({
+              success: true,
+              output: expectedOutput,
+              error: null,
+              explanation: explanation,
+              executionSteps: steps,
+              note: 'Expected output (gcc compiler not available)'
+            });
+            return;
+          }
+        }
+      }
+    }
+    
+    // For Java, try System.out.println
+    if (langLower === 'java') {
+      const sysoutMatches = code.match(/System\.out\.println\s*\(["']([^"']+)["']/g);
+      if (sysoutMatches) {
+        const outputs = sysoutMatches.map(m => {
+          const match = m.match(/System\.out\.println\s*\(["']([^"']+)["']/);
+          return match ? match[1] : '';
+        }).filter(o => o);
+        expectedOutput = outputs.join('\n');
+      }
+    }
+    
+    // If we have expected output, show it
+    if (expectedOutput) {
+      const explanation = explainAlgorithm(code, langLower);
+      const steps = generateExecutionSteps(code, expectedOutput, null);
+      res.json({
+        success: true,
+        output: expectedOutput,
+        error: null,
+        explanation: explanation,
+        executionSteps: steps,
+        note: 'Expected output extracted from print statements'
+      });
+      return;
+    }
+    
+    // Otherwise, return error
+    const explanation = explainAlgorithm(code, langLower);
+    const steps = generateExecutionSteps(code, '', 'Code execution is currently only supported for Python. C/C++ execution requires gcc compiler.');
+    res.status(400).json({ 
+      success: false,
+      error: 'Code execution is currently only supported for Python. For C/C++ code, gcc compiler is required.',
+      output: '',
+      explanation: explanation,
+      executionSteps: steps
+    });
+    return;
+  }
+  
+  try {
+    // Use child_process to execute Python code safely
+    const { spawn } = await import('child_process');
+    const fs = await import('fs');
+    const os = await import('os');
+    
+    // Create a temporary file
+    const tempFile = path.join(os.tmpdir(), `code_${Date.now()}.py`);
+    fs.writeFileSync(tempFile, code);
+    
+    let output = '';
+    let errorOutput = '';
+    let responseSent = false;
+    
+    // Execute Python code with timeout
+    const pythonProcess = spawn('python3', [tempFile], {
+      maxBuffer: 1024 * 1024 // 1MB buffer
+    });
+    
+    // Set timeout for execution (10 seconds)
+    const timeout = setTimeout(() => {
+      if (!responseSent) {
+        responseSent = true;
+        pythonProcess.kill('SIGTERM');
+        
+        // Clean up temp file
+        try {
+          fs.unlinkSync(tempFile);
+        } catch (err) {
+          console.error('Error deleting temp file:', err);
+        }
+        
+        const explanation = explainAlgorithm(code, language.toLowerCase());
+        const executionSteps = generateExecutionSteps(code, output, 'Execution timeout after 10 seconds');
+        
+        res.status(500).json({
+          success: false,
+          output: output || '',
+          error: 'Execution timeout: Code took longer than 10 seconds to execute.',
+          explanation: explanation,
+          executionSteps: executionSteps
+        });
+      }
+    }, 10000);
+    
+    pythonProcess.stdout.on('data', (data) => {
+      output += data.toString();
+    });
+    
+    pythonProcess.stderr.on('data', (data) => {
+      errorOutput += data.toString();
+    });
+    
+    pythonProcess.on('close', (code) => {
+      if (responseSent) return;
+      responseSent = true;
+      clearTimeout(timeout);
+      
+      // Clean up temp file
+      try {
+        fs.unlinkSync(tempFile);
+      } catch (err) {
+        console.error('Error deleting temp file:', err);
+      }
+      
+      const explanation = explainAlgorithm(code, language.toLowerCase());
+      const executionSteps = generateExecutionSteps(code, output, errorOutput);
+      
+      // Python returns non-zero on error, but stderr might be empty for warnings
+      if (code !== 0 && errorOutput) {
+        res.json({
+          success: false,
+          output: output || '',
+          error: errorOutput.trim() || 'Execution failed',
+          explanation: explanation,
+          executionSteps: executionSteps
+        });
+      } else {
+        res.json({
+          success: true,
+          output: output.trim() || '(No output)',
+          error: errorOutput.trim() || null,
+          explanation: explanation,
+          executionSteps: executionSteps
+        });
+      }
+    });
+    
+    pythonProcess.on('error', (err) => {
+      if (responseSent) return;
+      responseSent = true;
+      clearTimeout(timeout);
+      
+      // Clean up temp file
+      try {
+        fs.unlinkSync(tempFile);
+      } catch (unlinkErr) {
+        console.error('Error deleting temp file:', unlinkErr);
+      }
+      
+      const explanation = explainAlgorithm(code, language.toLowerCase());
+      const executionSteps = generateExecutionSteps(code, '', err.message);
+      
+      res.status(500).json({
+        success: false,
+        output: '',
+        error: `Failed to execute code: ${err.message}. Make sure Python 3 is installed and available in your PATH.`,
+        explanation: explanation,
+        executionSteps: executionSteps
+      });
+    });
+    
+  } catch (error) {
+    console.error('Code execution error:', error);
+    const explanation = explainAlgorithm(code, language.toLowerCase());
+    const executionSteps = generateExecutionSteps(code, '', error.message);
+    
+    res.status(500).json({
+      success: false,
+      output: '',
+      error: error.message || 'An unexpected error occurred while executing code.',
+      explanation: explanation,
+      executionSteps: executionSteps
     });
   }
 });

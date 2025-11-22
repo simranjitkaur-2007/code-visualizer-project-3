@@ -1,7 +1,8 @@
 import { BrowserRouter as Router, Routes, Route } from "react-router-dom";
 import { ThemeProvider } from "./context/ThemeContext";
-import Navbar from "./components/Navbar";
-import Footer from "./components/Footer";
+import Navbar from "./Components/Navbar";
+import Footer from "./Components/Footer";
+import Chatbot from "./Components/Chatbot";
 import Home from "./pages/Home";
 import Visualizer from "./pages/Visualizer";
 import Pricing from "./pages/Pricing";
@@ -21,6 +22,7 @@ function App() {
             </Routes>
           </main>
           <Footer />
+          <Chatbot />
         </div>
       </Router>
     </ThemeProvider>

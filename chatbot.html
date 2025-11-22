@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Chatbot</title>
+  <style>
+    body { font-family: Arial, sans-serif; background: #f9f9f9; }
+    .chatbox {
+      width: 400px; height: 500px; border-radius: 10px;
+      border: 1px solid #ccc; background: white; margin: 40px auto;
+      display: flex; flex-direction: column; overflow: hidden;
+    }
+    .messages { flex: 1; padding: 10px; overflow-y: auto; }
+    .input-area {
+      display: flex; border-top: 1px solid #ddd;
+    }
+    input {
+      flex: 1; padding: 10px; border: none; outline: none;
+    }
+    button {
+      padding: 10px 15px; border: none; background: #007bff;
+      color: white; cursor: pointer;
+    }
+    .bot, .user { margin: 8px 0; padding: 8px; border-radius: 10px; max-width: 80%; }
+    .bot { background: #e5e5e5; align-self: flex-start; }
+    .user { background: #007bff; color: white; align-self: flex-end; }
+  </style>
+</head>
+<body>
+  <div class="chatbox">
+    <div class="messages" id="messages">
+      <div class="bot">Hi! I’m your website assistant. How can I help you?</div>
+    </div>
+    <div class="input-area">
+      <input id="userInput" placeholder="Type your message..." />
+      <button onclick="sendMessage()">Send</button>
+    </div>
+  </div>
+
+  <script>
+    function sendMessage() {
+      const input = document.getElementById('userInput');
+      const msg = input.value.trim();
+      if (!msg) return;
+      const messages = document.getElementById('messages');
+
+      // User message
+      const userDiv = document.createElement('div');
+      userDiv.className = 'user';
+      userDiv.textContent = msg;
+      messages.appendChild(userDiv);
+
+      // Bot reply (static for now)
+      const botDiv = document.createElement('div');
+      botDiv.className = 'bot';
+      let reply = "I'm not sure how to answer that yet!";
+      if (msg.toLowerCase().includes('hello')) reply = 'Hello! 👋';
+      if (msg.toLowerCase().includes('price')) reply = 'Our pricing starts at ₹499/month.';
+      if (msg.toLowerCase().includes('contact')) reply = 'You can reach us at contact@example.com';
+      botDiv.textContent = reply;
+      messages.appendChild(botDiv);
+
+      input.value = '';
+      messages.scrollTop = messages.scrollHeight;
+    }
+  </script>
+</body>
+</html>

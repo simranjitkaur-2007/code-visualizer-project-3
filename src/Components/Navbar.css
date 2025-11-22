@@ -23,7 +23,7 @@
   transition: color 0.3s ease;
 }
 .brand-accent {
-  color: #4f46e5; /* indigo-600 */
+  color: #3b82f6; /* blue-500 */
 }
 
 /* Nav links */
@@ -40,10 +40,10 @@
   transition: color 0.2s ease;
 }
 .nav-link:hover {
-  color: #4f46e5;
+  color: #3b82f6;
 }
 .nav-link.active {
-  color: #4f46e5;
+  color: #3b82f6;
   font-weight: 700;
 }
 
@@ -97,10 +97,10 @@
 }
 
 [data-theme="dark"] .cta-btn {
-  background: #4f46e5;
+  background: #3b82f6;
 }
 [data-theme="dark"] .cta-btn:hover {
-  background: #4338ca;
+  background: #2563eb;
 }
 
 .share-btn-nav {

@@ -16,15 +16,26 @@
   background: linear-gradient(to bottom, #1e293b, var(--bg-primary));
 }
 
+.main-heading {
+  font-size: clamp(3rem, 8vw, 4.5rem);
+  font-weight: 900;
+  color: #1e40af; /* Dark blue color */
+  margin-bottom: 1rem;
+  letter-spacing: -0.02em;
+  text-transform: uppercase;
+  line-height: 1.1;
+}
+
 .beta-badge {
   display: inline-block;
   padding: 0.25rem 0.75rem;
-  background: #e0e7ff;
-  color: #4338ca;
+  background: #dbeafe;
+  color: #2563eb;
   border-radius: 999px;
   font-size: 0.875rem;
   font-weight: 600;
   box-shadow: 0 1px 2px rgba(0,0,0,0.05);
+  margin-top: 1rem;
 }
 
 .hero-title {
@@ -38,7 +49,7 @@
 }
 
 .hero-title .accent {
-  color: #4f46e5;
+  color: #3b82f6;
 }
 
 .hero-subtitle {
@@ -54,7 +65,7 @@
 .hero-cta {
   margin-top: 1.5rem;
   padding: 0.75rem 2rem;
-  background: #4f46e5;
+  background: #3b82f6;
   color: #fff;
   border-radius: 0.5rem;
   border: none;
@@ -62,13 +73,13 @@
   font-size: 1.125rem;
   font-weight: 600;
   transition: all 0.2s ease;
-  box-shadow: 0 4px 6px rgba(79, 70, 229, 0.3);
+  box-shadow: 0 4px 6px rgba(59, 130, 246, 0.3);
 }
 
 .hero-cta:hover {
-  background: #4338ca;
+  background: #2563eb;
   transform: translateY(-2px);
-  box-shadow: 0 6px 12px rgba(79, 70, 229, 0.4);
+  box-shadow: 0 6px 12px rgba(59, 130, 246, 0.4);
 }
 
 .hero-illustration {
@@ -100,7 +111,7 @@
 .blob-left {
   top: 0;
   left: 0;
-  background: #e0e7ff;
+  background: #dbeafe;
 }
 
 .blob-right {
@@ -157,7 +168,7 @@
 .feature-card:hover {
   transform: translateY(-4px);
   box-shadow: 0 8px 16px rgba(0, 0, 0, 0.1);
-  border-color: #4f46e5;
+  border-color: #3b82f6;
 }
 
 .feature-icon {
@@ -275,8 +286,8 @@
 
 .algorithm-item {
   padding: 1.25rem;
-  background: var(--bg-secondary);
-  border: 1px solid var(--border-color);
+  background: #ffffff; /* White background */
+  border: 1px solid #e5e7eb;
   border-radius: 0.5rem;
   text-align: left;
   cursor: pointer;
@@ -284,16 +295,16 @@
 }
 
 .algorithm-item:hover {
-  background: #4f46e5;
-  border-color: #4f46e5;
+  background: #f3f4f6;
+  border-color: #3b82f6;
   transform: translateY(-2px);
-  box-shadow: 0 4px 8px rgba(79, 70, 229, 0.3);
+  box-shadow: 0 4px 8px rgba(59, 130, 246, 0.3);
 }
 
-.algorithm-item:hover .algorithm-name,
-.algorithm-item:hover .algorithm-description,
-.algorithm-item:hover .algorithm-complexity {
-  color: white;
+.algorithm-item .algorithm-name,
+.algorithm-item .algorithm-description,
+.algorithm-item .algorithm-complexity {
+  color: #000000; /* Black text */
 }
 
 .algorithm-item-header {
@@ -306,29 +317,29 @@
 .algorithm-name {
   font-size: 1.125rem;
   font-weight: 600;
-  color: var(--text-primary);
+  color: #000000; /* Black text */
   transition: color 0.2s ease;
 }
 
 .algorithm-complexity {
   font-size: 0.75rem;
   padding: 0.25rem 0.5rem;
-  background: var(--card-bg);
+  background: #f3f4f6;
   border-radius: 0.25rem;
-  color: #4f46e5;
+  color: #000000; /* Black text */
   font-weight: 600;
   font-family: 'Courier New', monospace;
   transition: color 0.2s ease, background 0.2s ease;
 }
 
 .algorithm-item:hover .algorithm-complexity {
-  background: rgba(255, 255, 255, 0.2);
-  color: white;
+  background: #e5e7eb;
+  color: #000000; /* Keep black text */
 }
 
 .algorithm-description {
   font-size: 0.875rem;
-  color: var(--text-secondary);
+  color: #000000; /* Black text */
   line-height: 1.5;
   margin: 0;
   transition: color 0.2s ease;
@@ -379,10 +390,10 @@
 
 .popular-item {
   padding: 0.75rem 1.5rem;
-  background: var(--card-bg);
-  border: 1px solid var(--border-color);
+  background: #ffffff; /* White background */
+  border: 1px solid #e5e7eb;
   border-radius: 999px;
-  color: var(--text-primary);
+  color: #000000; /* Black text */
   font-size: 0.875rem;
   font-weight: 500;
   cursor: pointer;
@@ -391,11 +402,11 @@
 }
 
 .popular-item:hover {
-  background: #4f46e5;
-  color: white;
-  border-color: #4f46e5;
+  background: #f3f4f6;
+  color: #000000; /* Keep black text on hover */
+  border-color: #3b82f6;
   transform: translateY(-2px);
-  box-shadow: 0 4px 8px rgba(79, 70, 229, 0.3);
+  box-shadow: 0 4px 8px rgba(59, 130, 246, 0.3);
 }
 
 .popular-item:focus {

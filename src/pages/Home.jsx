@@ -37,6 +37,7 @@ export default function Home() {
       <section className="hero">
         <div className="blob blob-left" />
         <div className="blob blob-right" />
+        <h1 className="main-heading">CODE VISUALIZER</h1>
         <span className="beta-badge">
           🚀 Free Beta Access
         </span>
@@ -46,7 +47,7 @@ export default function Home() {
         </h1>
 
         <p className="hero-subtitle">
-          Interactive algorithm visualization with split-screen flowcharts and Python code. 
+          Interactive algorithm visualization with split-screen flowcharts and programming code. 
           Watch algorithms execute step-by-step with synchronized highlighting.
         </p>
 
@@ -73,7 +74,7 @@ export default function Home() {
           </div>
           <div className="feature-card">
             <div className="feature-icon">💻</div>
-            <h3>Python Code</h3>
+            <h3>Programming Code</h3>
             <p>Monaco Editor with syntax highlighting displays the actual implementation on the right.</p>
           </div>
           <div className="feature-card">
@@ -93,7 +94,7 @@ export default function Home() {
       <section className="algorithms-section">
         <h2 className="section-title">Browse Algorithms</h2>
         <p className="section-subtitle">
-          Select an algorithm to see its flowchart and Python implementation
+          Select an algorithm to see its flowchart and programming code implementation
         </p>
 
         <div className="algorithm-categories">

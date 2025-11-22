@@ -3,10 +3,11 @@ import { useSearchParams } from 'react-router-dom';
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels';
 import Editor from '@monaco-editor/react';
 import mermaid from 'mermaid';
-import { FiRefreshCw, FiCode, FiBook, FiEdit3 } from 'react-icons/fi';
-import { parseCodeToFlowchart } from '../services/api';
+import { FiRefreshCw, FiCode, FiBook, FiEdit3, FiPlay, FiInfo } from 'react-icons/fi';
+import { parseCodeToFlowchart, executeCode } from '../services/api';
 import { codeTemplates } from '../data/codeTemplates';
 import { getAlgorithmById, getAllAlgorithms } from '../data/algorithms';
+import Chatbot from '../Components/Chatbot';
 import './Visualizer.css';
 
 const LANGUAGES = [
@@ -36,6 +37,11 @@ export default function Visualizer() {
   const [algorithm, setAlgorithm] = useState(null);
   const [codeModified, setCodeModified] = useState(false);
   const [originalMermaidCode, setOriginalMermaidCode] = useState('');
+  const [codeOutput, setCodeOutput] = useState(null);
+  const [algorithmExplanation, setAlgorithmExplanation] = useState(null);
+  const [executionSteps, setExecutionSteps] = useState(null);
+  const [isExecuting, setIsExecuting] = useState(false);
+  const [showOutput, setShowOutput] = useState(true); // Always show output section
   
   const mermaidRef = useRef(null);
   const editorRef = useRef(null);
@@ -47,14 +53,53 @@ export default function Visualizer() {
       startOnLoad: true,
       theme: 'dark',
       themeVariables: {
-        primaryColor: '#4f46e5',
+        primaryColor: '#3b82f6',
         primaryTextColor: '#fff',
-        primaryBorderColor: '#6366f1',
-        lineColor: '#818cf8',
-        secondaryColor: '#1e1b4b',
-        tertiaryColor: '#312e81'
+        primaryBorderColor: '#60a5fa',
+        lineColor: '#93c5fd',
+        secondaryColor: '#1e3a8a',
+        tertiaryColor: '#1e40af'
       }
     });
+  }, []);
+
+  // Helper function to execute code (used by both manual and auto-execution)
+  const handleExecuteCodeForAlgorithm = useCallback(async (codeToExecute) => {
+    if (!codeToExecute || !codeToExecute.trim()) {
+      setCodeOutput({ success: false, error: 'No code to execute' });
+      return;
+    }
+
+    setIsExecuting(true);
+    setCodeOutput(null);
+    setAlgorithmExplanation(null);
+    setExecutionSteps(null);
+
+    try {
+      const result = await executeCode(codeToExecute, 'python');
+      setCodeOutput(result);
+      if (result.explanation) {
+        setAlgorithmExplanation(result.explanation);
+      }
+      if (result.executionSteps) {
+        setExecutionSteps(result.executionSteps);
+      }
+    } catch (err) {
+      console.error('Error executing code:', err);
+      // Provide more user-friendly error messages
+      let errorMessage = err.message || 'Failed to execute code';
+      if (errorMessage.includes('fetch') || errorMessage.includes('connect') || errorMessage.includes('Failed to fetch')) {
+        errorMessage = 'Backend server is not running. Please start the backend server on port 3001.';
+      }
+      setCodeOutput({
+        success: false,
+        error: errorMessage,
+        output: '',
+        note: 'Please ensure the backend server is running: `cd backend && node server.js`'
+      });
+    } finally {
+      setIsExecuting(false);
+    }
   }, []);
 
   // Load algorithm when algoId changes or mode is algorithm
@@ -71,6 +116,15 @@ export default function Visualizer() {
           setCodeModified(false);
           setError(null);
           setMermaidKey(prev => prev + 1);
+          // Auto-execute code when algorithm loads
+          setShowOutput(true);
+          // Execute code after a short delay to ensure state is updated
+          const executeTimer = setTimeout(() => {
+            if (algo.pythonCode && algo.pythonCode.trim()) {
+              handleExecuteCodeForAlgorithm(algo.pythonCode);
+            }
+          }, 500);
+          return () => clearTimeout(executeTimer);
         } else {
           // Algorithm not found, switch to custom mode
           setMode(MODES.CUSTOM);
@@ -89,10 +143,18 @@ export default function Visualizer() {
           setCodeModified(false);
           setSearchParams({ algo: firstAlgo.id });
           setMermaidKey(prev => prev + 1);
+          // Auto-execute code when algorithm loads
+          setShowOutput(true);
+          const executeTimer = setTimeout(() => {
+            if (firstAlgo.pythonCode && firstAlgo.pythonCode.trim()) {
+              handleExecuteCodeForAlgorithm(firstAlgo.pythonCode);
+            }
+          }, 500);
+          return () => clearTimeout(executeTimer);
         }
       }
     }
-  }, [algoId, mode, setSearchParams]);
+  }, [algoId, mode, setSearchParams, handleExecuteCodeForAlgorithm]);
 
   // Generate flowchart from code
   const generateFlowchart = useCallback(async (codeToParse, language, forceMode = null) => {
@@ -111,15 +173,22 @@ export default function Visualizer() {
 
     try {
       const response = await parseCodeToFlowchart(codeToParse, language);
-      if (response.success && response.mermaid) {
+      if (response && response.success && response.mermaid) {
         setMermaidCode(response.mermaid);
         setMermaidKey(prev => prev + 1);
+        setError(null);
+      } else if (response && response.error) {
+        throw new Error(response.error || response.message || 'Failed to generate flowchart');
       } else {
-        throw new Error('Failed to generate flowchart');
+        throw new Error('Invalid response from server');
       }
     } catch (err) {
       console.error('Error generating flowchart:', err);
-      setError(err.message || 'Failed to generate flowchart. Please check your code syntax.');
+      const errorMessage = err.message || 
+        (err.response?.data?.error) || 
+        (err.response?.data?.message) ||
+        'Failed to generate flowchart. Please check your code syntax and ensure the backend server is running.';
+      setError(errorMessage);
       setMermaidCode('');
     } finally {
       setIsGenerating(false);
@@ -203,6 +272,50 @@ export default function Visualizer() {
     }
   };
 
+  // Execute code and get output
+  const handleExecuteCode = async () => {
+    if (!code || !code.trim()) {
+      setCodeOutput({ success: false, error: 'No code to execute' });
+      setShowOutput(true);
+      return;
+    }
+
+    setIsExecuting(true);
+    setShowOutput(true);
+    setCodeOutput(null);
+    setAlgorithmExplanation(null);
+    setExecutionSteps(null);
+
+    try {
+      // In algorithm mode, always use Python (algorithms are in Python)
+      // In custom mode, use the selected language
+      const languageToUse = isAlgorithmMode ? 'python' : selectedLanguage;
+      const result = await executeCode(code, languageToUse);
+      setCodeOutput(result);
+      if (result.explanation) {
+        setAlgorithmExplanation(result.explanation);
+      }
+      if (result.executionSteps) {
+        setExecutionSteps(result.executionSteps);
+      }
+    } catch (err) {
+      console.error('Error executing code:', err);
+      // Provide more user-friendly error messages
+      let errorMessage = err.message || 'Failed to execute code';
+      if (errorMessage.includes('fetch') || errorMessage.includes('connect') || errorMessage.includes('Failed to fetch')) {
+        errorMessage = 'Backend server is not running. Please start the backend server on port 3001.';
+      }
+      setCodeOutput({
+        success: false,
+        error: errorMessage,
+        output: '',
+        note: 'Please ensure the backend server is running: `cd backend && node server.js`'
+      });
+    } finally {
+      setIsExecuting(false);
+    }
+  };
+
   // Render Mermaid diagram
   useEffect(() => {
     if (mermaidCode && mermaidRef.current) {
@@ -245,6 +358,7 @@ export default function Visualizer() {
   const isAlgorithmMode = mode === MODES.ALGORITHM;
 
   return (
+    <>
     <div className="visualizer-container">
       {/* Control Panel */}
       <div className="visualizer-controls">
@@ -300,6 +414,15 @@ export default function Visualizer() {
         </div>
 
         <div className="controls-right">
+          <button 
+            className="control-btn" 
+            onClick={handleExecuteCode}
+            disabled={isExecuting || !code || !code.trim()}
+            title="Run Code & Show Output"
+          >
+            <FiPlay className={isExecuting ? 'spinning' : ''} />
+            {isExecuting ? 'Running...' : 'Run Code'}
+          </button>
           {(isCustomMode || (isAlgorithmMode && codeModified)) && (
             <button 
               className="control-btn" 
@@ -334,7 +457,7 @@ export default function Visualizer() {
                 <FiCode />
                 <span>
                   {isAlgorithmMode && algorithm 
-                    ? `${algorithm.name} (Python)`
+                    ? `${algorithm.name} (Programming Code)`
                     : `Code Editor (${LANGUAGES.find(l => l.id === selectedLanguage)?.name})`}
                 </span>
               </div>
@@ -384,6 +507,269 @@ export default function Visualizer() {
                 )}
               </>
             )}
+
+            {/* Output and Algorithm Explanation Section - Always visible */}
+            <div className="output-section">
+              <div className="output-header">
+                <h4>
+                  <FiPlay style={{ marginRight: '0.5rem' }} />
+                  Code Output
+                </h4>
+                <button 
+                  className="output-clear-btn"
+                  onClick={() => setShowOutput(!showOutput)}
+                  title={showOutput ? "Collapse output" : "Expand output"}
+                >
+                  {showOutput ? 'Hide' : 'Show'}
+                </button>
+              </div>
+              {showOutput && (
+                <div className="output-content">
+                  {isExecuting ? (
+                    <div className="output-placeholder">
+                      <FiRefreshCw className="spinning" style={{ fontSize: '1.5rem', marginBottom: '1rem' }} />
+                      <p>Executing code...</p>
+                    </div>
+                  ) : codeOutput ? (
+                    <>
+                      {codeOutput.error ? (
+                        <div className="output-line output-error">
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                            <div>
+                              <span className="output-label">Error:</span>
+                              <span className="output-message" style={{ color: '#fca5a5' }}>
+                                {codeOutput.error}
+                              </span>
+                            </div>
+                            {codeOutput.note && (
+                              <div style={{ 
+                                marginTop: '0.5rem', 
+                                padding: '0.75rem', 
+                                background: 'rgba(59, 130, 246, 0.1)', 
+                                border: '1px solid rgba(59, 130, 246, 0.3)',
+                                borderRadius: '0.25rem',
+                                fontSize: '0.875rem', 
+                                color: '#93c5fd',
+                                fontFamily: 'monospace'
+                              }}>
+                                <strong>Solution:</strong> {codeOutput.note}
+                              </div>
+                            )}
+                            {codeOutput.error.includes('backend') || codeOutput.error.includes('server') || codeOutput.error.includes('connect') ? (
+                              <div style={{ 
+                                marginTop: '0.5rem', 
+                                padding: '0.75rem', 
+                                background: 'rgba(59, 130, 246, 0.1)', 
+                                border: '1px solid rgba(59, 130, 246, 0.3)',
+                                borderRadius: '0.25rem',
+                                fontSize: '0.875rem', 
+                                color: '#93c5fd'
+                              }}>
+                                <strong>Quick Fix:</strong> Run this command in a terminal:
+                                <pre style={{ 
+                                  marginTop: '0.5rem', 
+                                  padding: '0.5rem', 
+                                  background: 'rgba(0, 0, 0, 0.3)', 
+                                  borderRadius: '0.25rem',
+                                  overflowX: 'auto',
+                                  color: '#86efac'
+                                }}>
+                                  cd backend && node server.js
+                                </pre>
+                                Or use: <code style={{ color: '#86efac' }}>npm run start:backend</code>
+                              </div>
+                            ) : null}
+                          </div>
+                        </div>
+                      ) : null}
+                      {codeOutput.output ? (
+                        <div className="output-line output-result">
+                          <div>
+                            <strong>Output:</strong>
+                            <pre style={{ marginTop: '0.5rem', whiteSpace: 'pre-wrap', fontFamily: 'inherit' }}>
+                              {codeOutput.output}
+                            </pre>
+                          </div>
+                        </div>
+                      ) : (
+                        !codeOutput.error && (
+                          <div className="output-placeholder">
+                            <p>Code executed successfully. (No output)</p>
+                          </div>
+                        )
+                      )}
+                      {codeOutput.note && !codeOutput.error && (
+                        <div style={{ marginTop: '0.5rem', fontSize: '0.875rem', color: '#93c5fd', fontStyle: 'italic' }}>
+                          {codeOutput.note}
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <div className="output-placeholder">
+                      <p>Click "Run Code" to execute and see output</p>
+                      {isAlgorithmMode && algorithm && (
+                        <p style={{ fontSize: '0.875rem', marginTop: '0.5rem', opacity: 0.7 }}>
+                          Code will execute automatically when algorithm loads
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Execution Steps Section */}
+            {executionSteps && executionSteps.length > 0 && (
+              <div className="code-explanation" style={{ marginTop: showOutput ? '1rem' : '0' }}>
+                <h4 style={{ marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <FiInfo />
+                  Execution Steps
+                </h4>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', maxHeight: '400px', overflowY: 'auto' }}>
+                  {executionSteps.map((step, index) => (
+                    <div key={index} style={{ 
+                      padding: '1rem', 
+                      background: 'var(--bg-secondary)', 
+                      borderRadius: '0.5rem',
+                      borderLeft: '3px solid #3b82f6',
+                      cursor: 'pointer',
+                      transition: 'all 0.2s'
+                    }}
+                    onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(59, 130, 246, 0.1)'}
+                    onMouseLeave={(e) => e.currentTarget.style.background = 'var(--bg-secondary)'}
+                    >
+                      <div style={{ 
+                        display: 'flex', 
+                        justifyContent: 'space-between',
+                        alignItems: 'flex-start',
+                        marginBottom: '0.5rem'
+                      }}>
+                        <div style={{ flex: 1 }}>
+                          <div style={{ 
+                            display: 'flex', 
+                            gap: '1rem', 
+                            alignItems: 'center',
+                            marginBottom: '0.5rem'
+                          }}>
+                            <span style={{ 
+                              fontWeight: '700', 
+                              color: '#3b82f6',
+                              fontSize: '0.875rem'
+                            }}>
+                              Step {step.step}
+                            </span>
+                            <span style={{ 
+                              fontWeight: '600',
+                              fontSize: '0.875rem',
+                              color: 'var(--text-primary)'
+                            }}>
+                              {step.action}
+                            </span>
+                          </div>
+                          <p style={{ 
+                            margin: 0, 
+                            lineHeight: '1.6',
+                            color: 'var(--text-secondary)',
+                            fontSize: '0.875rem'
+                          }}>
+                            {step.message}
+                          </p>
+                        </div>
+                      </div>
+                      {step.array && (
+                        <div style={{ 
+                          marginTop: '0.75rem',
+                          padding: '0.75rem',
+                          background: 'rgba(59, 130, 246, 0.1)',
+                          borderRadius: '0.5rem',
+                          border: '1px solid rgba(59, 130, 246, 0.3)'
+                        }}>
+                          <div style={{ 
+                            fontSize: '0.75rem', 
+                            color: '#93c5fd',
+                            marginBottom: '0.25rem',
+                            fontWeight: '600'
+                          }}>
+                            Array State:
+                          </div>
+                          <code style={{ 
+                            fontSize: '0.875rem',
+                            color: '#86efac',
+                            fontFamily: 'Courier New, monospace'
+                          }}>
+                            [{step.array.join(', ')}]
+                          </code>
+                        </div>
+                      )}
+                      {step.output && (
+                        <div style={{ 
+                          marginTop: '0.75rem',
+                          padding: '0.75rem',
+                          background: 'rgba(34, 197, 94, 0.1)',
+                          borderRadius: '0.5rem',
+                          border: '1px solid rgba(34, 197, 94, 0.3)'
+                        }}>
+                          <div style={{ 
+                            fontSize: '0.75rem', 
+                            color: '#86efac',
+                            marginBottom: '0.25rem',
+                            fontWeight: '600'
+                          }}>
+                            Output:
+                          </div>
+                          <code style={{ 
+                            fontSize: '0.875rem',
+                            color: '#86efac',
+                            fontFamily: 'Courier New, monospace'
+                          }}>
+                            {step.output}
+                          </code>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Algorithm Explanation Section */}
+            {algorithmExplanation && algorithmExplanation.length > 0 && (
+              <div className="code-explanation" style={{ marginTop: (executionSteps && executionSteps.length > 0) ? '1rem' : '0' }}>
+                <h4 style={{ marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <FiInfo />
+                  Algorithm Explanation
+                </h4>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                  {algorithmExplanation.map((step, index) => (
+                    <div key={index} style={{ 
+                      padding: '0.75rem', 
+                      background: 'var(--bg-secondary)', 
+                      borderRadius: '0.5rem',
+                      borderLeft: '3px solid #3b82f6'
+                    }}>
+                      <div style={{ 
+                        display: 'flex', 
+                        gap: '1rem', 
+                        marginBottom: '0.5rem',
+                        fontSize: '0.75rem',
+                        color: 'var(--text-secondary)'
+                      }}>
+                        <span style={{ fontWeight: '600' }}>Line {step.line}</span>
+                        <code style={{ 
+                          background: 'rgba(0,0,0,0.2)', 
+                          padding: '0.25rem 0.5rem', 
+                          borderRadius: '0.25rem',
+                          fontSize: '0.75rem'
+                        }}>
+                          {step.code}
+                        </code>
+                      </div>
+                      <p style={{ margin: 0, lineHeight: '1.6' }}>{step.explanation}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         </Panel>
 
@@ -422,6 +808,7 @@ export default function Visualizer() {
           </div>
         </Panel>
       </PanelGroup>
+      <Chatbot currentCode={code} currentAlgorithm={algorithm} />
     </div>
   );
 }

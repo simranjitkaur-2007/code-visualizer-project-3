@@ -57,7 +57,7 @@
 .btn-primary {
   margin-top: 1rem;
   padding: 0.5rem 1rem;
-  background: #4f46e5;
+  background: #3b82f6;
   color: #ffffff;
   border-radius: 0.5rem;
   border: none;
@@ -65,5 +65,5 @@
   transition: background 0.2s ease;
 }
 .btn-primary:hover {
-  background: #4338ca;
+  background: #2563eb;
 }
